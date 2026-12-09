@@ -30,6 +30,9 @@ project(Trekking C CXX ASM)
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
+# FreeRTOS
+include(FreeRTOS_Kernel_import.cmake)
+
 # 1. Procura e agrupa eventuais arquivos .c do driver ICM-20948 (se existirem na pasta)
 file(GLOB ICM_DRIVER_SOURCES "lib/icm20948/*.c")
 
@@ -75,7 +78,8 @@ target_link_libraries(Trekking
     hardware_timer
     hardware_dma
     pico_multicore
-    pico_cyw43_arch_lwip_threadsafe_background
+    pico_cyw43_arch_lwip_sys_freertos
+    FreeRTOS-Kernel-Heap4
 )
 
 pico_add_extra_outputs(Trekking)
