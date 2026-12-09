@@ -48,6 +48,7 @@ add_executable(Trekking
     lib/navegacao.cpp
     lib/wifi.cpp
     lib/sensor_imu.cpp
+    lib/task_handles.cpp
     ${ICM_DRIVER_SOURCES}
 )
 
