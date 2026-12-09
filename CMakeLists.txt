@@ -38,8 +38,9 @@ file(GLOB ICM_DRIVER_SOURCES "lib/icm20948/*.c")
 
 # 2. Adiciona o executável com todos os arquivos fonte do projeto (Sensores ToF, I2C, SPI/IMU)
 add_executable(Trekking 
-    src/Trekking_Core0.cpp
-    src/Trekking_Core1.cpp
+    src/main.cpp
+    src/tasks.cpp
+
     lib/I2C.cpp
     lib/VL53L0X.cpp
     lib/VL53L1X.cpp
@@ -48,7 +49,11 @@ add_executable(Trekking
     lib/navegacao.cpp
     lib/wifi.cpp
     lib/sensor_imu.cpp
+    
     lib/task_handles.cpp
+    lib/shared_data.cpp
+    lib/motors.cpp
+    lib/odometria.cpp
     ${ICM_DRIVER_SOURCES}
 )
 

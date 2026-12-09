@@ -6,10 +6,12 @@
 #include "pico/critical_section.h"
 #include <vector>
 #include <utility>
+#include "semphr.h"
 
 // --- MECANISMOS DE IPC / SINCRONIZAÇÃO ---
-extern mutex_t mutex_rota;
-extern mutex_t mutex_sensores;
+extern SemaphoreHandle_t mutex_rota;
+extern SemaphoreHandle_t mutex_sensores;
+extern SemaphoreHandle_t mutex_mapa;
 extern critical_section_t cs_estado;
 
 // --- DADOS COMPARTILHADOS ---

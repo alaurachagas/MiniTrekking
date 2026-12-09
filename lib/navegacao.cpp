@@ -15,7 +15,7 @@ struct Node {
     }
 };
 
-inline bool is_colisao_2x2(int cx, int cy) {
+inline bool is_colisao_2x2(int cx, int cy, const int8_t snapshot_mapa_grid[MAP_CELLS][MAP_CELLS]) {
     for (int i = 0; i <= 1; i++) {
         for (int j = 0; j <= 1; j++) {
             int check_x = cx + i;
@@ -27,7 +27,7 @@ inline bool is_colisao_2x2(int cx, int cy) {
             }
             
             // Se for comprovadamente um obstáculo
-            if (mapa_grid[check_x][check_y] > LIMIAR_OBSTACULO) {
+            if (snapshot_mapa_grid[check_x][check_y] > LIMIAR_OBSTACULO) {
                 return true;
             }
         }
@@ -35,7 +35,7 @@ inline bool is_colisao_2x2(int cx, int cy) {
     return false;
 }
 
-std::vector<std::pair<int, int>> calcular_A_star(int start_x, int start_y, int goal_x, int goal_y) {
+std::vector<std::pair<int, int>> calcular_A_star(int start_x, int start_y, int goal_x, int goal_y, const int8_t snapshot_mapa_grid[MAP_CELLS][MAP_CELLS]) {
     std::vector<std::pair<int, int>> caminho;
     
     // Tratamento de borda: recua o objetivo se a quina direita/inferior do robô de 2x2 for sair do mapa
@@ -43,7 +43,7 @@ std::vector<std::pair<int, int>> calcular_A_star(int start_x, int start_y, int g
     if (goal_y == MAP_CELLS - 1) goal_y--;
 
     // Aborta se o início ou o fim corrigido continuam dentro de um obstáculo
-    if (is_colisao_2x2(start_x, start_y) || is_colisao_2x2(goal_x, goal_y)) return caminho; 
+    if (is_colisao_2x2(start_x, start_y, snapshot_mapa_grid) || is_colisao_2x2(goal_x, goal_y, snapshot_mapa_grid)) return caminho; 
 
     bool fechado[MAP_CELLS][MAP_CELLS] = {false};
     int custo_g[MAP_CELLS][MAP_CELLS];
@@ -82,14 +82,14 @@ std::vector<std::pair<int, int>> calcular_A_star(int start_x, int start_y, int g
             int ny = atual.y + dy[i];
 
             if (nx >= 0 && nx < MAP_CELLS && ny >= 0 && ny < MAP_CELLS) {
-                if (is_colisao_2x2(nx, ny) || fechado[nx][ny]) continue;
+                if (is_colisao_2x2(nx, ny, snapshot_mapa_grid) || fechado[nx][ny]) continue;
 
                 // Penalidade para gerenciar áreas mapeadas vs não mapeadas
                 int penalidade = 0;
-                if (mapa_grid[nx][ny] > 0) {
+                if (snapshot_mapa_grid[nx][ny] > 0) {
                     // Área suspeita (ruído), evita ao máximo
                     penalidade = 30; 
-                } else if (mapa_grid[nx][ny] == 0) {
+                } else if (snapshot_mapa_grid[nx][ny] == 0) {
                     // Área desconhecida, penalidade leve para que o robô explore, 
                     // mas prefira caminhos conhecidos e livres (< 0) se disponíveis
                     penalidade = 10; 
@@ -123,7 +123,7 @@ std::vector<std::pair<int, int>> calcular_A_star(int start_x, int start_y, int g
 
 bool verificar_rota_bloqueada(const std::vector<std::pair<int, int>>& rota) {
     for (auto const& ponto : rota) {
-        if (is_colisao_2x2(ponto.first, ponto.second)) {
+        if (is_colisao_2x2(ponto.first, ponto.second, mapa_grid)) {
             return true;
         }
     }
