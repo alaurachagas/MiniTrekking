@@ -4,6 +4,7 @@
 #include "task_handles.h"
 #include "tasks.h"
 #include "shared_data.h"
+#include "odometry.h"
 
 int main()
 {
@@ -20,32 +21,10 @@ int main()
     motores_init();
     imu_init();
 
-    // Initialize encoder PIO
-    pio_global = pio0;
-
-    uint offset = pio_add_program(
-        pio_global,
-        &encoder_program
-    );
-
-    sm_dir = pio_claim_unused_sm(pio_global, true);
-    sm_esq = pio_claim_unused_sm(pio_global, true);
-
-    encoder_program_init(
-        pio_global, sm_dir, offset,
-        ENCODER_DIR_PIN_BASE
-    );
-
-    encoder_program_init(
-        pio_global, sm_esq, offset,
-        ENCODER_ESQ_PIN_BASE
-    );
-
-    pio_sm_exec(pio_global, sm_dir, pio_encode_set(pio_x, 0));
-    pio_sm_exec(pio_global, sm_esq, pio_encode_set(pio_x, 0));
+    // Initialize PIO and encoders
+    odometria_init();
 
     // Create tasks
-
     xTaskCreate(
         imu_task,
         "IMU",
@@ -106,6 +85,15 @@ int main()
         1024,
         NULL,
         2,
+        NULL
+    );
+
+    xTaskCreate(
+        odometry_task,
+        "Odometry",
+        1024,
+        NULL,
+        5,
         NULL
     );
 

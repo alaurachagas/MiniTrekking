@@ -1,4 +1,16 @@
-#include control.h
+#include "control.h"
+#include "control.h"
+#include "shared_data.h"
+#include "motors.h"
+#include "mapeamento.h"
+#include "task_handles.h"
+
+#include "FreeRTOS.h"
+#include "task.h"
+#include "semphr.h"
+
+#include <cmath>
+#include <cstdlib>
 
 // Control state
 uint8_t estado_corrida = 0;
@@ -153,4 +165,53 @@ void control_update()
         }
         xSemaphoreGive(mutex_rota);
     }
+}
+
+int calcular_erro_rota_otimizado(float x_atual, float y_atual, float yaw_atual_graus, const std::vector<std::pair<int, int>>& rota, size_t &idx_atual, float &erro_d, float &erro_a, float &erro_lateral) 
+{
+    if (rota.empty() || idx_atual >= rota.size()) {
+        erro_d = 0.0f; erro_a = 0.0f; erro_lateral = 0.0f;
+        return 0;
+    }
+
+    float min_dist_sq = 99999999.0f;
+    size_t melhor_idx = idx_atual;
+
+    size_t limite_busca = std::min(rota.size(), idx_atual + 5);
+
+    for (size_t i = idx_atual; i < limite_busca; i++) {
+        float px = grid_to_coord(rota[i].first);
+        float py = grid_to_coord(rota[i].second);
+        
+        float dx = px - x_atual;
+        float dy = py - y_atual;
+        float dist_sq = (dx * dx) + (dy * dy); 
+
+        if (dist_sq < min_dist_sq) {
+            min_dist_sq = dist_sq;
+            melhor_idx = i;
+        }
+    }
+
+    idx_atual = melhor_idx;
+    erro_lateral = sqrtf(min_dist_sq);
+
+    size_t lookahead = std::min(rota.size() - 1, idx_atual + 3);
+    
+    float alvo_x = grid_to_coord(rota[lookahead].first);
+    float alvo_y = grid_to_coord(rota[lookahead].second);
+
+    float dx = alvo_x - x_atual;
+    float dy = alvo_y - y_atual;
+    
+    erro_d = sqrtf((dx * dx) + (dy * dy));
+    
+    float yaw_rad = yaw_atual_graus * ((float)M_PI / 180.0f);
+    float angulo_alvo = atan2f(dy, dx);
+    erro_a = angulo_alvo - yaw_rad;
+    
+    while (erro_a > (float)M_PI) erro_a -= 2.0f * (float)M_PI;
+    while (erro_a < -(float)M_PI) erro_a += 2.0f * (float)M_PI;
+
+    return 1; 
 }

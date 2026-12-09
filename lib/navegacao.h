@@ -7,7 +7,7 @@
 // Limiar: Valores maiores no mapa_grid serão desviados pelo A*
 #define LIMIAR_OBSTACULO 50 
 
-std::vector<std::pair<int, int>> calcular_A_star(int start_x, int start_y, int goal_x, int goal_y);
+std::vector<std::pair<int, int>> calcular_A_star(int start_x, int start_y, int goal_x, int goal_y, const int8_t snapshot_mapa_grid[MAP_CELLS][MAP_CELLS]);
 bool verificar_rota_bloqueada(const std::vector<std::pair<int, int>>& rota);
 
 #endif // NAVEGACAO_H

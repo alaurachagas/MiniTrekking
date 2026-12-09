@@ -1,4 +1,4 @@
-#include motors.h
+#include "motors.h"
 
 // --- PINOS DA PONTE H ---
 const uint PWM_A_PIN = 1;  // Motor Esquerda (A)
@@ -9,7 +9,6 @@ const uint PWM_B_PIN = 10; // Motor Direita (B)
 const uint DIR_B_PIN1 = 8;
 const uint DIR_B_PIN2 = 9;
 
-static PIO pio_global;
 static uint sm_dir, sm_esq;
 
 void motores_init() 

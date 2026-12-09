@@ -53,7 +53,8 @@ add_executable(Trekking
     lib/task_handles.cpp
     lib/shared_data.cpp
     lib/motors.cpp
-    lib/odometria.cpp
+    lib/odometry.cpp
+    lib/control.cpp
     ${ICM_DRIVER_SOURCES}
 )
 

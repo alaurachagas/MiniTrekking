@@ -1,4 +1,14 @@
-#include odometry.h
+#include "odometry.h"
+#include "shared_data.h"
+
+const float RAIO_RODA_MM = 15.0f;
+const float REDUCAO_MOTOR = 10.0f;
+const float PULSOS_POR_VOLTA_MOTOR = 14.0f;
+const float PPR_TOTAL = REDUCAO_MOTOR * PULSOS_POR_VOLTA_MOTOR;
+const float MM_POR_PULSO = (2.0f * (float)M_PI * RAIO_RODA_MM) / PPR_TOTAL;
+
+volatile int32_t contagem_dir = 0;
+volatile int32_t contagem_esq = 0;
 
 const uint ENCODER_DIR_PIN_BASE = 20; 
 const uint ENCODER_ESQ_PIN_BASE = 26; 

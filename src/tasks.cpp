@@ -18,6 +18,7 @@
 #include "wifi.h"
 
 #include "control.h"
+#include "odometry.h"
 
 #include <cmath>
 #include <cstring>
@@ -69,11 +70,11 @@ void tof_task(void *params)
     {
         tof_update(d_l1x, d_s1, d_s2);
          
-        xSemaphoreTake(&mutex_sensores, portMAX_DELAY);
+        xSemaphoreTake(mutex_sensores, portMAX_DELAY);
         dist_l1x_global = d_l1x;
         dist_s1_global = d_s1;
         dist_s2_global = d_s2;
-        xSemaphoreGive(&mutex_sensores);
+        xSemaphoreGive(mutex_sensores);
 
         vTaskDelayUntil(
             &last_wake,
@@ -143,25 +144,35 @@ void mapping_task(void *params)
         // Raycasting
         if (tof_frente > 0) {
             for(int i = 0; i < 3; i++) {
+                xSemaphoreTake(mutex_mapa, portMAX_DELAY);
                 processar_leitura_tof(rob_x, rob_y, yaw_rad, tof_frente, offsets_l1x[i], 3000);
+                xSemaphoreGive(mutex_mapa);
             }
         }
         if (tof_esq > 0) {
             for(int i = 0; i < 3; i++) {
+                xSemaphoreTake(mutex_mapa, portMAX_DELAY);
                 processar_leitura_tof(rob_x, rob_y, yaw_rad, tof_esq, ((float)M_PI / 6.0f) + offsets_l0x[i], 400);
+                xSemaphoreGive(mutex_mapa);
             }
         }
         if (tof_dir > 0) {
             for(int i = 0; i < 3; i++) {
+                xSemaphoreTake(mutex_mapa, portMAX_DELAY);
                 processar_leitura_tof(rob_x, rob_y, yaw_rad, tof_dir, -(float)M_PI / 6.0f + offsets_l0x[i], 400);
+                xSemaphoreGive(mutex_mapa);
             }
         }
 
         wifi_atualizar_dados(rob_x, rob_y, rob_yaw, tof_frente, tof_esq, tof_dir);
 
         // Verifica se a rota antiga foi obstruída pelas novas leituras
+        xSemaphoreTake(mutex_mapa, portMAX_DELAY);
+        bool rota_bloqueada = verificar_rota_bloqueada(rota_atual_global);
+        xSemaphoreGive(mutex_mapa);
+
         xSemaphoreTake(mutex_rota, portMAX_DELAY);
-        if (!rota_atual_global.empty() && verificar_rota_bloqueada(rota_atual_global)) {
+        if (!rota_atual_global.empty() && rota_bloqueada) {
             xTaskNotifyGive(path_planning_handle); 
         }
         else if (!initial_route_requested) {
@@ -239,53 +250,4 @@ void odometry_task(void *params)
             pdMS_TO_TICKS(10)
         );
     }
-}
-
-int calcular_erro_rota_otimizado(float x_atual, float y_atual, float yaw_atual_graus, const std::vector<std::pair<int, int>>& rota, size_t &idx_atual, float &erro_d, float &erro_a, float &erro_lateral) 
-{
-    if (rota.empty() || idx_atual >= rota.size()) {
-        erro_d = 0.0f; erro_a = 0.0f; erro_lateral = 0.0f;
-        return 0;
-    }
-
-    float min_dist_sq = 99999999.0f;
-    size_t melhor_idx = idx_atual;
-
-    size_t limite_busca = std::min(rota.size(), idx_atual + 5);
-
-    for (size_t i = idx_atual; i < limite_busca; i++) {
-        float px = grid_to_coord(rota[i].first);
-        float py = grid_to_coord(rota[i].second);
-        
-        float dx = px - x_atual;
-        float dy = py - y_atual;
-        float dist_sq = (dx * dx) + (dy * dy); 
-
-        if (dist_sq < min_dist_sq) {
-            min_dist_sq = dist_sq;
-            melhor_idx = i;
-        }
-    }
-
-    idx_atual = melhor_idx;
-    erro_lateral = sqrtf(min_dist_sq);
-
-    size_t lookahead = std::min(rota.size() - 1, idx_atual + 3);
-    
-    float alvo_x = grid_to_coord(rota[lookahead].first);
-    float alvo_y = grid_to_coord(rota[lookahead].second);
-
-    float dx = alvo_x - x_atual;
-    float dy = alvo_y - y_atual;
-    
-    erro_d = sqrtf((dx * dx) + (dy * dy));
-    
-    float yaw_rad = yaw_atual_graus * ((float)M_PI / 180.0f);
-    float angulo_alvo = atan2f(dy, dx);
-    erro_a = angulo_alvo - yaw_rad;
-    
-    while (erro_a > (float)M_PI) erro_a -= 2.0f * (float)M_PI;
-    while (erro_a < -(float)M_PI) erro_a += 2.0f * (float)M_PI;
-
-    return 1; 
 }

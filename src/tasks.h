@@ -17,3 +17,4 @@ void path_planning_task(void *params);
 
 // Networking
 void wifi_init_task(void *params);
+void odometry_task(void *params);
