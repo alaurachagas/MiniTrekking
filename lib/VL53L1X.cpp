@@ -8,19 +8,27 @@
 static uint8_t buffer[VL53L1X_I2C_BUF_SIZE + 2];  
 static i2c_inst_t* i2c_dev = NULL;  
 
-static VL53L1X_Status_t Pico_I2CRead(uint16_t addr, uint8_t *buff, uint8_t len) {
-  return (i2c_read_blocking(i2c_dev, addr, buff, len, false) == len) - 1;
+// Tempo limite de cada transação I2C: 2 ms + 200 us por byte (folga para 100 kHz).
+// Sem isso, um sensor que reinicia ou prende o SDA trava o programa para sempre.
+static inline uint32_t i2c_timeout_us(uint32_t len) {
+  return 2000u + 200u * len;
 }
 
-static VL53L1X_Status_t Pico_I2CWrite(uint16_t addr, uint8_t *buff, uint8_t len) {
-  return (i2c_write_blocking(i2c_dev, addr, buff, len, false) == len) - 1;
+static VL53L1X_Status_t Pico_I2CRead(uint16_t addr, uint8_t *buff, uint32_t len) {
+  int n = i2c_read_timeout_us(i2c_dev, (uint8_t)addr, buff, len, false, i2c_timeout_us(len));
+  return (n == (int)len) ? 0 : -1;
+}
+
+static VL53L1X_Status_t Pico_I2CWrite(uint16_t addr, uint8_t *buff, uint32_t len) {
+  int n = i2c_write_timeout_us(i2c_dev, (uint8_t)addr, buff, len, false, i2c_timeout_us(len));
+  return (n == (int)len) ? 0 : -1;
 }
 
 VL53L1X_Status_t VL53L1X_I2C_Init(uint16_t addr, i2c_inst_t* i2c_device) {
   VL53L1X_Status_t status;
   i2c_dev = i2c_device;
 
-  uint16_t sensorId;
+  uint16_t sensorId = 0;   // evita comparar lixo de memória se a leitura falhar
   status = VL53L1X_GetSensorId(addr, &sensorId);
   if (sensorId != VL53L1X_SENSOR_ID) { 
     return -1;
@@ -130,25 +138,38 @@ VL53L1X_Status_t VL53L1X_SetI2CAddress(uint16_t dev, uint8_t new_address) {
   return VL53L1X_WrByte(dev, 0x0001 /*VL53L1X_I2C_SLAVE__DEVICE_ADDRESS*/, new_address >> 1);
 }
 
+// Retorno: 0 = OK, -1 = erro I2C, 2 = tempo esgotado aguardando a 1a medição.
 VL53L1X_Status_t VL53L1X_SensorInit(uint16_t dev) {
-  VL53L1X_Status_t status;
-
+  // Grava a configuração padrão; qualquer escrita sem ACK aborta (antes os erros eram ignorados)
   for (uint8_t tmp_addr = 0x2D; tmp_addr <= 0x87; tmp_addr++){
-    status = VL53L1X_WrByte(dev, tmp_addr, VL53L1X_DEFAULT_CONFIGURATION[tmp_addr - 0x2D]);
+    if (VL53L1X_WrByte(dev, tmp_addr, VL53L1X_DEFAULT_CONFIGURATION[tmp_addr - 0x2D]) != 0)
+      return -1;
   }
 
-  status = VL53L1X_StartRanging(dev);
+  if (VL53L1X_StartRanging(dev) != 0)
+    return -1;
 
-  uint8_t tmp;
+  // Aguarda a 1a medição com tempo limite (antes o laço era infinito e usava 'tmp' sem inicializar)
+  uint8_t tmp = 0;
+  absolute_time_t limite = make_timeout_time_ms(1000);
   do {
-    status = VL53L1X_CheckForDataReady(dev, &tmp);
-  } while (tmp == 0);
+    if (VL53L1X_CheckForDataReady(dev, &tmp) != 0) {
+      VL53L1X_StopRanging(dev);
+      return -1;
+    }
+    if (tmp) break;
+    if (time_reached(limite)) {
+      VL53L1X_StopRanging(dev);
+      return 2;
+    }
+    sleep_ms(1);
+  } while (true);
 
-  status = VL53L1X_ClearInterrupt(dev);
-  status = VL53L1X_StopRanging(dev);
-  status = VL53L1X_WrByte(dev, 0x0008 /*VL53L1X_VHV_CONFIG__TIMEOUT_MACROP_LOOP_BOUND*/, 0x09);
-  status = VL53L1X_WrByte(dev, 0x0B, 0); 
-  return status;
+  if (VL53L1X_ClearInterrupt(dev) != 0) return -1;
+  if (VL53L1X_StopRanging(dev) != 0) return -1;
+  if (VL53L1X_WrByte(dev, 0x0008 /*VL53L1X_VHV_CONFIG__TIMEOUT_MACROP_LOOP_BOUND*/, 0x09) != 0) return -1;
+  if (VL53L1X_WrByte(dev, 0x0B, 0) != 0) return -1;
+  return 0;
 }
 
 VL53L1X_Status_t VL53L1X_ClearInterrupt(uint16_t dev) {
@@ -188,6 +209,7 @@ VL53L1X_Status_t VL53L1X_CheckForDataReady(uint16_t dev, uint8_t* isDataReady) {
   VL53L1X_Status_t status;
 
   status = VL53L1X_GetInterruptPolarity(dev, &iPol);
+  if (status != 0) return status;
   status = VL53L1X_RdByte(dev, 0x0031 /*GPIO__TIO_HV_STATUS*/, &tmp);
 
   if (status == 0)

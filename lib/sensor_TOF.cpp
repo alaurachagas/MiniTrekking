@@ -27,7 +27,9 @@
 // Ordem de boot começando pelos sensores já validados (XS4 e XS5):
 // [0] XS4 = GP12 (físico 16) | [1] XS5 = GP11 (físico 15)
 // [2] XS3 = GP13 (físico 17) | [3] XS2 = GP14 (físico 19)
-static const uint XSHUT_PINS[NUM_TOF]       = {11, 12, 13, 14};
+// CORREÇÃO: o vetor estava {11, 12, ...}, invertendo XS4 e XS5 em relação aos nomes
+// (o commit 2tofVL1 confirma XS4 = GP12 e XS5 = GP11).
+static const uint XSHUT_PINS[NUM_TOF]       = {12, 11, 13, 14};
 static const uint8_t ENDERECOS_TOF[NUM_TOF] = {0x30, 0x31, 0x32, 0x33};
 static const char* NOMES_TOF[NUM_TOF]       = {"XS4", "XS5", "XS3", "XS2"};
 
@@ -56,6 +58,45 @@ static inline bool is_data_ready_L1X(int idx) {
         return false;
     }
     return (status & 0x01) == polaridade_tof[idx];
+}
+
+static inline bool ack_em(uint8_t addr) {
+    uint8_t dummy = 0;
+    return i2c_read_timeout_us(TOF_I2C_PORT, addr, &dummy, 1, false, 5000) >= 0;
+}
+
+// Recuperação do barramento: se um escravo ficou no meio de uma leitura (SDA preso em 0),
+// 9 pulsos de SCL fazem ele terminar o byte e soltar o SDA; depois gera um STOP.
+static bool recuperar_barramento() {
+    gpio_init(TOF_I2C_SCL_PIN);
+    gpio_set_dir(TOF_I2C_SCL_PIN, GPIO_OUT);
+    gpio_put(TOF_I2C_SCL_PIN, 1);
+    for (int k = 0; k < 9 && !gpio_get(TOF_I2C_SDA_PIN); k++) {
+        gpio_put(TOF_I2C_SCL_PIN, 0); sleep_us(10);
+        gpio_put(TOF_I2C_SCL_PIN, 1); sleep_us(10);
+    }
+    // STOP: SDA sobe com SCL em 1
+    gpio_init(TOF_I2C_SDA_PIN);
+    gpio_set_dir(TOF_I2C_SDA_PIN, GPIO_OUT);
+    gpio_put(TOF_I2C_SDA_PIN, 0); sleep_us(10);
+    gpio_put(TOF_I2C_SCL_PIN, 1); sleep_us(10);
+    gpio_set_dir(TOF_I2C_SDA_PIN, GPIO_IN);     // solta o SDA (pull-up)
+    gpio_set_dir(TOF_I2C_SCL_PIN, GPIO_IN);
+    gpio_pull_up(TOF_I2C_SDA_PIN);
+    gpio_pull_up(TOF_I2C_SCL_PIN);
+    sleep_ms(2);
+    return gpio_get(TOF_I2C_SDA_PIN) && gpio_get(TOF_I2C_SCL_PIN);
+}
+
+// Aguarda o firmware interno do VL53L1X terminar o boot (registrador 0x00E5, bit 0)
+static bool aguardar_boot(uint16_t addr, uint32_t timeout_ms) {
+    absolute_time_t limite = make_timeout_time_ms(timeout_ms);
+    while (!time_reached(limite)) {
+        uint8_t estado = 0;
+        if (VL53L1X_BootState(addr, &estado) == 0 && (estado & 0x01)) return true;
+        sleep_ms(2);
+    }
+    return false;
 }
 
 static inline uint16_t mediana3(uint16_t a, uint16_t b, uint16_t c) {
@@ -105,9 +146,20 @@ void tof_init() {
     log_flush();
 
     if (!sda_ok || !scl_ok) {
-        printf("[ERRO] Barramento I2C travado em 0V! Verifique curto ou sensor invertido.\n");
+        // Um sensor pode ter ficado no meio de uma leitura quando a Pico reiniciou
+        // (os sensores continuam alimentados). Tenta liberar o barramento antes de desistir.
+        printf("[DIAG] Barramento preso: tentando recuperar com 9 pulsos de SCL...\n");
         log_flush();
-        return;
+        if (recuperar_barramento()) {
+            printf("[DIAG] Barramento recuperado -> SDA=1 | SCL=1\n");
+            log_flush();
+        } else {
+            printf("[ERRO] Barramento I2C travado em 0V mesmo com todos os XSHUT=0 e apos a\n"
+                   "       recuperacao. Desligue a alimentacao dos sensores (bateria/USB) e\n"
+                   "       verifique curto no SDA ou um modulo com XSHUT sem ligacao.\n");
+            log_flush();
+            return;
+        }
     }
 
     // 3. Inicializa o barramento I2C0
@@ -117,11 +169,21 @@ void tof_init() {
     gpio_pull_up(TOF_I2C_SDA_PIN);
     gpio_pull_up(TOF_I2C_SCL_PIN);
 
-    // Confirma que nenhum sensor permaneceu acordado em 0x29 com todos os XSHUT em 0
+    // Com todos os XSHUT em 0, NENHUM dispositivo deveria responder em endereço algum.
+    // O VL53L1X guarda o endereço novo até perder a alimentação: um módulo cujo XSHUT
+    // não está realmente ligado ao GPIO continua em 0x30..0x33 de uma execução anterior
+    // e colide com o sensor que receber o mesmo endereço agora.
     uint8_t dummy = 0;
-    int vazando = i2c_read_timeout_us(TOF_I2C_PORT, 0x29, &dummy, 1, false, 5000);
-    printf("[DIAG] Todos XSHUT=0 -> 0x29 respondeu? %s\n",
-           (vazando >= 0) ? "SIM (algum XSHUT falhou!)" : "NAO (OK)");
+    int encontrados = 0;
+    printf("[DIAG] Varredura com todos XSHUT=0:");
+    for (uint8_t a = 0x08; a <= 0x77; a++) {
+        if (ack_em(a)) {
+            printf(" 0x%02X", a);
+            encontrados++;
+        }
+    }
+    printf(encontrados ? "  <- XSHUT sem controle! (desligue a alimentacao dos sensores)\n"
+                       : " nenhum (OK)\n");
     log_flush();
 
     // 4. Acorda, valida, reendereça e configura um sensor por vez
@@ -129,14 +191,30 @@ void tof_init() {
         printf("-> [%d] %s (XSHUT GP%u): acordando...\n", i, NOMES_TOF[i], XSHUT_PINS[i]);
         log_flush();
 
+        // Se 0x29 já responde ANTES de acordar este sensor, um sensor anterior reiniciou
+        // (queda de tensão) e voltou ao endereço de fábrica.
+        if (ack_em(0x29)) {
+            printf("   [ERRO] 0x29 ocupado antes de acordar %s: um sensor anterior reiniciou!\n"
+                   "          Provavel queda de tensao/mau contato na alimentacao dos ToF.\n",
+                   NOMES_TOF[i]);
+            log_flush();
+        }
+
         gpio_put(XSHUT_PINS[i], 1);
-        sleep_ms(15);
+        sleep_ms(5);
 
         uint16_t addr_padrao = 0x29;
         printf("   Testando ID em 0x29...\n");
         log_flush();
 
-        if (VL53L1X_I2C_Init(addr_padrao, TOF_I2C_PORT) == 0) {
+        // O ID pode demorar alguns ms para responder após o XSHUT subir
+        VL53L1X_Status_t st_id = -1;
+        for (int tent = 0; tent < 10 && st_id != 0; tent++) {
+            st_id = VL53L1X_I2C_Init(addr_padrao, TOF_I2C_PORT);
+            if (st_id != 0) sleep_ms(5);
+        }
+
+        if (st_id == 0) {
             printf("   Trocando endereco para 0x%02X...\n", ENDERECOS_TOF[i]);
             log_flush();
 
@@ -155,6 +233,16 @@ void tof_init() {
             if (ack_novo < 0) {
                 printf("   [ERRO] %s nao respondeu no novo endereco 0x%02X!\n", NOMES_TOF[i], dev_tof[i]);
                 log_flush();
+                gpio_put(XSHUT_PINS[i], 0);   // desliga: não pode voltar para 0x29 e colidir
+                tof_ativo[i] = false;
+                continue;
+            }
+
+            // Só configura depois que o firmware interno do sensor terminou o boot
+            if (!aguardar_boot(dev_tof[i], 100)) {
+                printf("   [ERRO] %s nao concluiu o boot em 100 ms\n", NOMES_TOF[i]);
+                log_flush();
+                gpio_put(XSHUT_PINS[i], 0);
                 tof_ativo[i] = false;
                 continue;
             }
@@ -170,6 +258,7 @@ void tof_init() {
                        (st_init == 2) ? "TIMEOUT aguardando 1a medicao" : "erro I2C",
                        (voltou >= 0) ? "SIM (reset/queda de tensao!)" : "NAO");
                 log_flush();
+                gpio_put(XSHUT_PINS[i], 0);   // desliga o sensor com falha para não atrapalhar os próximos
                 tof_ativo[i] = false;
                 continue;
             }
@@ -184,12 +273,15 @@ void tof_init() {
             }
 
             VL53L1X_GetInterruptPolarity(dev_tof[i], &polaridade_tof[i]);
-            VL53L1X_StartRanging(dev_tof[i]);
+            // StartRanging só depois de todos configurados (ver o fim de tof_init):
+            // vários lasers medindo ao mesmo tempo durante o boot dos outros podem
+            // derrubar a tensão e reiniciar sensores.
 
             tof_ativo[i] = true;
             printf("   ToF [%d] %s OK -> 0x%02X | Long Range %dx%d %dms\n",
                    i, NOMES_TOF[i], dev_tof[i], TOF_ROI_X, TOF_ROI_Y, TOF_TIMING_BUDGET_MS);
         } else {
+            gpio_put(XSHUT_PINS[i], 0);       // ausente ou sem resposta: mantém desligado
             tof_ativo[i] = false;
             int ack = i2c_read_timeout_us(TOF_I2C_PORT, 0x29, &dummy, 1, false, 5000);
             uint16_t id = 0;
@@ -201,6 +293,16 @@ void tof_init() {
         }
         log_flush();
     }
+
+    // 5. Inicia as medições de todos os sensores que passaram pela configuração
+    for (int i = 0; i < NUM_TOF; i++) {
+        if (!tof_ativo[i]) continue;
+        if (VL53L1X_StartRanging(dev_tof[i]) != 0) {
+            printf("   [ERRO] %s (0x%02X) nao aceitou StartRanging\n", NOMES_TOF[i], dev_tof[i]);
+            tof_ativo[i] = false;
+        }
+    }
+    log_flush();
 }
 
 void tof_update(uint16_t dist_tof[NUM_TOF]) {

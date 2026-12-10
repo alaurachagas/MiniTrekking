@@ -42,6 +42,7 @@ add_executable(Trekking
     lib/sensor_tof.cpp
     lib/sensor_cor.cpp
     lib/VL53L1X.cpp
+    lib/mqtt_robo.cpp      # cliente MQTT (Wi-Fi em modo estação + broker)
     ${ICM_DRIVER_SOURCES}
 )
 
@@ -69,6 +70,8 @@ target_link_libraries(Trekking
     hardware_i2c
     hardware_pio
     hardware_timer
+    pico_cyw43_arch_lwip_threadsafe_background   # Wi-Fi da Pico 2 W + pilha TCP/IP lwIP
+    pico_lwip_mqtt                               # cliente MQTT do lwIP (lwip/apps/mqtt.h)
 )
 
 pico_add_extra_outputs(Trekking)
