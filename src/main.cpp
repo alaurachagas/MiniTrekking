@@ -5,6 +5,10 @@
 #include "tasks.h"
 #include "shared_data.h"
 #include "odometry.h"
+#include "sensor_cor.h"
+#include "sensor_TOF.h"
+#include "sensor_IMU.h"
+#include "motors.h"
 
 int main()
 {

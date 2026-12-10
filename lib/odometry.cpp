@@ -1,6 +1,12 @@
 #include "odometry.h"
 #include "shared_data.h"
 
+#include "hardware/pio.h"
+#include "encoder.pio.h"
+
+#include <cmath>
+#include <cstdint>
+
 const float RAIO_RODA_MM = 15.0f;
 const float REDUCAO_MOTOR = 10.0f;
 const float PULSOS_POR_VOLTA_MOTOR = 14.0f;

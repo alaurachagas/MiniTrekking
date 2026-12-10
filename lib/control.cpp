@@ -1,5 +1,4 @@
 #include "control.h"
-#include "control.h"
 #include "shared_data.h"
 #include "motors.h"
 #include "mapeamento.h"
@@ -19,15 +18,15 @@ float ultimo_erro_dist = 0.0f;
 float ultimo_erro_ang = 0.0f;
 
 // Control constants
-extern constexpr float KP_LINEAR = 0.8f;
-extern constexpr float KD_LINEAR = 1.5f;
+constexpr float KP_LINEAR = 0.8f;
+constexpr float KD_LINEAR = 1.5f;
 
-extern constexpr float KP_ANGULAR = 45.0f;
-extern constexpr float KD_ANGULAR = 15.0f;
+constexpr float KP_ANGULAR = 45.0f;
+constexpr float KD_ANGULAR = 15.0f;
 
-extern constexpr int PWM_MAX_TESTE = 70;
-extern constexpr int PWM_MIN_MOVER = 30;
-extern constexpr int PWM_VARREDURA = 35;
+constexpr int PWM_MAX_TESTE = 70;
+constexpr int PWM_MIN_MOVER = 30;
+constexpr int PWM_VARREDURA = 35;
 
 void control_update()
 {

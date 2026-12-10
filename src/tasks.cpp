@@ -142,31 +142,34 @@ void mapping_task(void *params)
         float offsets_l0x[3] = {-0.218f, 0.0f, 0.218f}; 
 
         // Raycasting
+        
+        xSemaphoreTake(mutex_mapa, portMAX_DELAY);
         if (tof_frente > 0) {
             for(int i = 0; i < 3; i++) {
-                xSemaphoreTake(mutex_mapa, portMAX_DELAY);
                 processar_leitura_tof(rob_x, rob_y, yaw_rad, tof_frente, offsets_l1x[i], 3000);
-                xSemaphoreGive(mutex_mapa);
             }
         }
         if (tof_esq > 0) {
             for(int i = 0; i < 3; i++) {
-                xSemaphoreTake(mutex_mapa, portMAX_DELAY);
                 processar_leitura_tof(rob_x, rob_y, yaw_rad, tof_esq, ((float)M_PI / 6.0f) + offsets_l0x[i], 400);
-                xSemaphoreGive(mutex_mapa);
             }
         }
         if (tof_dir > 0) {
             for(int i = 0; i < 3; i++) {
-                xSemaphoreTake(mutex_mapa, portMAX_DELAY);
                 processar_leitura_tof(rob_x, rob_y, yaw_rad, tof_dir, -(float)M_PI / 6.0f + offsets_l0x[i], 400);
-                xSemaphoreGive(mutex_mapa);
             }
         }
+        xSemaphoreGive(mutex_mapa);
 
         wifi_atualizar_dados(rob_x, rob_y, rob_yaw, tof_frente, tof_esq, tof_dir);
 
         // Verifica se a rota antiga foi obstruída pelas novas leituras
+        std::vector<std::pair<int, int>> rota_snapshot;
+
+        xSemaphoreTake(mutex_rota, portMAX_DELAY);
+        rota_snapshot = rota_atual_global;
+        xSemaphoreGive(mutex_rota);
+
         xSemaphoreTake(mutex_mapa, portMAX_DELAY);
         bool rota_bloqueada = verificar_rota_bloqueada(rota_atual_global);
         xSemaphoreGive(mutex_mapa);
@@ -220,6 +223,7 @@ void path_planning_task(void *params)
         // Bloqueia para sobreescrever a rota oficial
         xSemaphoreTake(mutex_rota, portMAX_DELAY);
         rota_atual_global = nova_rota;
+        idx_rota_global = 0;
         
         memset(rota_wifi_grid, 0, sizeof(rota_wifi_grid));
         for(auto const& ponto : rota_atual_global) {

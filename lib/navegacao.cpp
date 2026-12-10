@@ -7,6 +7,10 @@
 // Define o limiar explicitamente. Como > 50 é "#" no painel Wi-Fi, 
 #define LIMIAR_OBSTACULO 50
 
+static bool fechado[MAP_CELLS][MAP_CELLS];
+static int custo_g[MAP_CELLS][MAP_CELLS];
+static std::pair<int, int> pai[MAP_CELLS][MAP_CELLS];
+
 struct Node {
     int x, y;
     int g_cost, f_cost;
