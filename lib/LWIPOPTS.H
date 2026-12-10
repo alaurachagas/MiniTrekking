@@ -1,55 +1,46 @@
 #ifndef _LWIPOPTS_H
 #define _LWIPOPTS_H
+// ============================================================================
+// lwipopts.h -- Configuração do lwIP para o MiniTrekking com MQTT
+// Baseado em lib/LWIPOPTS.H do repositório; acréscimos marcados com [MQTT].
+// ============================================================================
 
-// ======================================================================
-// 1. CONFIGURAÇÕES DE SISTEMA (Bare-metal)
-// ======================================================================
-// Permite rodar o lwIP nativamente no loop principal (sem RTOS)
+// 1. Sistema (bare-metal, sem RTOS)
 #define NO_SYS                      1
-
-// Desativa APIs bloqueantes que exigiriam um sistema operacional
 #define LWIP_SOCKET                 0
 #define LWIP_COMPAT_SOCKETS         0
 #define LWIP_NETCONN                0
 
-// ======================================================================
-// 2. GERENCIAMENTO DE MEMÓRIA (Otimizado para o mapa HTML)
-// ======================================================================
-// Simplifica o processamento de pacotes diretamente no hardware
+// 2. Memória
 #define LWIP_NETIF_TX_SINGLE_PBUF   1
 #define LWIP_NETIF_RX_SINGLE_PBUF   1
-
-// Memória principal expandida para suportar a string de 8KB do seu mapa HTML
 #define MEM_SIZE                    8192
+#define MEM_ALIGNMENT               4
+#define PBUF_POOL_SIZE              24
 
-// ======================================================================
-// 3. PROTOCOLOS DE REDE (Enxutos)
-// ======================================================================
+// 3. Protocolos
 #define LWIP_IPV4                   1
 #define LWIP_ARP                    1
 #define LWIP_TCP                    1
 #define LWIP_UDP                    1
-#define LWIP_DHCP                   1 // Necessário para a arquitetura do Access Point
-#define LWIP_ICMP                   1 // Mantido em 1 para você continuar conseguindo testar via "ping"
+#define LWIP_DHCP                   1   // [MQTT] o robô recebe IP do roteador
+#define LWIP_ICMP                   1
+#define LWIP_DNS                    0   // broker endereçado por IP
+#define LWIP_IGMP                   0
 
-// Protocolos desativados (0) para poupar CPU e RAM, pois não são usados pelo robô
-#define LWIP_DNS                    0 
-#define LWIP_IGMP                   0 
-
-// ======================================================================
-// 4. TUNING DO TCP (Ajustado para envio em massa na porta 80)
-// ======================================================================
+// 4. TCP
 #define LWIP_TCP_KEEPALIVE          1
-
-// Tamanho máximo do segmento (padrão Wi-Fi)
-#define TCP_MSS                     1460 
-
-// Janelas e buffers dimensionados para comportar o envio do HTML sem gargalos
+#define TCP_MSS                     1460
 #define TCP_WND                     (8 * TCP_MSS)
 #define TCP_SND_BUF                 (8 * TCP_MSS)
 #define TCP_SND_QUEUELEN            ((4 * (TCP_SND_BUF) + (TCP_MSS - 1)) / (TCP_MSS))
-
-// Aumenta o limite de blocos de memória para suportar a fila de envio (corrige o sanity_check)
 #define MEMP_NUM_TCP_SEG            32
+
+// 5. [MQTT] Cliente MQTT do lwIP (lwip/apps/mqtt.h)
+#define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 1)  // timer do keep-alive
+#define MQTT_OUTPUT_RINGBUF_SIZE    1024   // telemetria JSON de ~280 bytes (máx. ~350)
+#define MQTT_VAR_HEADER_BUFFER_LEN  256    // tópico + payload dos comandos recebidos
+#define MQTT_REQ_MAX_IN_FLIGHT      8
+#define MQTT_CONNECT_TIMOUT         5      // desiste de um CONNECT sem resposta após 5 s
 
 #endif /* _LWIPOPTS_H */
